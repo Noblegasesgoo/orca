@@ -34,7 +34,8 @@ export async function handOverReplacedBotChatRuns(
   bot: Bot,
   replacedSessionId: string | null,
   nextSessionId: string,
-  homeOf?: BotHomeOf
+  homeOf?: BotHomeOf,
+  mode: 'manual' | 'automatic' = 'manual'
 ): Promise<void> {
   if (!replacedSessionId || replacedSessionId === nextSessionId) {
     return
@@ -49,8 +50,10 @@ export async function handOverReplacedBotChatRuns(
     targetSessionId: nextSessionId,
     ...(homeOf ? { homeOf } : {})
   })
-  // After a handover no Run is bound here; if handover returned early, retire as before.
-  retireChatRuns(runtime, replacedSessionId)
+  // If transfer failed, the preserved chat must still own its unfinished runs.
+  if (mode === 'manual') {
+    retireChatRuns(runtime, replacedSessionId)
+  }
   const setup = googleSetupRuns().get(bot.id)
   if (homeOf && setup?.home && sameBotHome(setup.home, homeOf)) {
     try {
