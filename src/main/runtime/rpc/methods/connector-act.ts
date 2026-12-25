@@ -85,7 +85,7 @@ export async function actAsBot(
   const verifiedSessionId = sessionCallerOf(context.orchestrationCaller)?.sessionId
   // The verified caller too: a look-around run may name another chat's session.
   const callerSessions = [sessionId, verifiedSessionId].filter((id) => id !== undefined)
-  if (callerSessions.some((id) => runtime.lookAround.botOfTidyUp(id))) {
+  if (callerSessions.some((id) => runtime.lookAround.botOfReplyOnly(id))) {
     throw new ConnectorActError('look_around_reads_only', REPLY_ONLY_REFUSAL)
   }
   if (

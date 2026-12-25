@@ -11,6 +11,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
 import { StructuredSessionMail } from '../runtime/orchestration/mailbox/routing/structured-session-mail'
 import { OrchestrationStructuredMailboxPointerDelivery } from '../runtime/orchestration/mailbox/structured-pointer/structured-mailbox-pointer-delivery'
+import { hasPendingHomeRequests } from '../runtime/rpc/methods/orchestration/messaging/bot-request-ownership'
 import { dropUnreadBotRequests } from '../runtime/rpc/methods/orchestration/messaging/bot-request-outcome'
 import { handOverReplacedBotChatRuns } from './bot-chat-replacement'
 
@@ -111,7 +112,12 @@ afterEach(async () => {
 const settled = (sessionId: OrcaSessionId) =>
   delivery.deliverRestoredForHandle(formatOrcaSessionAddress(sessionId))
 
-function request(id: string, to: OrcaSessionId, purpose: 'handoff' | 'question'): string {
+function request(
+  id: string,
+  to: OrcaSessionId,
+  purpose: 'handoff' | 'question',
+  runId?: string
+): string {
   db.admitBotRequest({
     rootKey: id,
     fromBotId: 'asker',
@@ -132,13 +138,36 @@ function request(id: string, to: OrcaSessionId, purpose: 'handoff' | 'question')
     message: {
       id,
       from: asker,
-      to: formatOrcaSessionAddress(to),
+      to: runId ? `run:${runId}` : formatOrcaSessionAddress(to),
       subject: `Subject of ${id}`,
       type: purpose
     }
   })
   return id
 }
+
+it('keeps automatic rotation waiting for delivered handoffs on the Home and its runs', () => {
+  const pending = () => hasPendingHomeRequests(db, bot.id, [OLD_HOME, NEW_HOME])
+  const direct = request('direct', OLD_HOME, 'handoff')
+  expect(pending()).toBe(true)
+  db.markAsReadAndDelivered([direct], { kind: 'session', sessionId: OLD_HOME })
+  expect(pending()).toBe(true)
+  expect(hasPendingHomeRequests(db, bot.id, [NEW_HOME])).toBe(false)
+  db.recordBotRequestOutcome(direct, 'answered')
+  expect(pending()).toBe(false)
+
+  const run = db.createRun({
+    objective: 'child run',
+    coordinatorHandle: null,
+    coordinatorPaneKey: null,
+    coordinatorOrcaSessionId: OLD_HOME
+  })
+  const routed = request('routed', OLD_HOME, 'handoff', run.id)
+  db.markAsReadAndDelivered([routed], { kind: 'session', sessionId: OLD_HOME })
+  expect(pending()).toBe(true)
+  db.recordBotRequestOutcome(routed, 'answered')
+  expect(pending()).toBe(false)
+})
 
 async function replaceHome(next: OrcaSessionId): Promise<void> {
   const replaced = home
