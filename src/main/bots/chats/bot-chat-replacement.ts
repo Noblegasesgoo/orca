@@ -40,7 +40,8 @@ export async function handOverReplacedBotChatRuns(
   replacedSessionId: string | null,
   nextSessionId: string,
   homeOf?: BotHomeOf,
-  mode: ReplacementMode = 'manual'
+  mode: ReplacementMode = 'manual',
+  onIdleHandover?: (next: string) => void
 ): Promise<void> {
   if (!replacedSessionId || replacedSessionId === nextSessionId) {
     return
@@ -75,6 +76,7 @@ export async function handOverReplacedBotChatRuns(
     chatTitle,
     reason: 'replaced',
     targetSessionId: nextSessionId,
+    ...(!carried && onIdleHandover ? { onIdleHandover } : {}),
     ...(homeOf ? { homeOf } : {}),
     ...(carried ? { readRequests: carried.read } : {})
   })

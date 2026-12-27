@@ -14,7 +14,8 @@ function form(width: number, on: boolean, page = false) {
         afterTurns: 100,
         contextTokens: 200000,
         contextPercent: 80,
-        saveOpenItems: true
+        saveOpenItems: true,
+        resumeInProgress: on
       },
       since: 1
     }

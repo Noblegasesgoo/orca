@@ -719,6 +719,8 @@ const ORCA_CLI_BOTS_REFERENCE_MARKDOWN = [
   "",
   "The optional `--save-open-items yes` checkpoint is a bounded index of existing open items. Separately, `--summarize-context yes` enables a tool-free model summary of bounded recent Home prose before rotation; it consumes tokens through the bot’s configured agent. A failed or stale summary defers rotation, with a 15-minute minimum between summary attempts. Both options default off. Generated snapshots are discoverable from MEMORY.md, may be inaccurate, and do not replace the old chat.",
   "",
+  "Only enable `--resume-in-progress yes` with the owner’s approval. After an automatic rotation, Orca checks the previous Home’s 20 most recent `working` items. It can wake the new Home once to continue all eligible items in one turn. This can spend model tokens without another user message. Orca skips planned or paused items, work awaiting user input and work already assigned to an active run. The option defaults to `no` and works independently of the checkpoint and summary. Manual resets do not trigger it.",
+  "",
   "## Leaving a thread (`--leave-thread`)",
   "",
   "When the person asking you in a Slack, Discord, Feishu/Lark, or Telegram group thread directly wants you to leave it (stop following, stop listening, go quiet here, in any words or language):",

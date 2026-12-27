@@ -145,7 +145,12 @@ it('rotates at the exact fraction of the live window and defers after compaction
 
 it('loads old policies without adding defaults to partial edits', () => {
   const legacy = { ...HOME_ROTATION_OFF, on: true, afterTurns: 100 }
-  const { summarizeContext: _absent, contextPercent: _missing, ...old } = legacy
+  const {
+    summarizeContext: _absent,
+    contextPercent: _missing,
+    resumeInProgress: _noPickup,
+    ...old
+  } = legacy
   const stored = BotHomeRotationSchema.parse({ setting: old, since: 1 })
   expect(stored.setting.contextPercent).toBeNull()
   const updated = patchedHomeRotationSetting(stored.setting, { contextPercent: 80 })
@@ -155,6 +160,10 @@ it('loads old policies without adding defaults to partial edits', () => {
     expect(BotHomeRotationPatch.safeParse({ contextPercent }).success).toBe(false)
   }
   expect(stored.setting.summarizeContext).toBe(false)
+  expect(stored.setting.resumeInProgress).toBe(false)
+  const optedIn = patchedHomeRotationSetting(updated, { resumeInProgress: true })
+  const olderEdit = BotHomeRotationPatch.parse({ saveOpenItems: true })
+  expect(patchedHomeRotationSetting(optedIn, olderEdit).resumeInProgress).toBe(true)
   expect(BotHomeRotationPatch.parse({ saveOpenItems: true })).toEqual({ saveOpenItems: true })
   expect(
     patchedHomeRotationSetting({ ...legacy, summarizeContext: true }, { saveOpenItems: true })
