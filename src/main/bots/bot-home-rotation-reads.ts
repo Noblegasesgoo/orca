@@ -37,7 +37,9 @@ export class HomeRotationReads {
     if (daily) {
       return daily
     }
-    if (policy.setting.afterTurns === null && policy.setting.contextTokens === null) {
+    const needsContext =
+      policy.setting.contextTokens !== null || policy.setting.contextPercent !== null
+    if (policy.setting.afterTurns === null && !needsContext) {
       return null
     }
     const cursor = await reads.cursor()
@@ -51,7 +53,7 @@ export class HomeRotationReads {
       fetched = true
     }
     const due = homeRotationReason(policy, createdAt, facts.turns ?? 0, null, now)
-    if (!due && policy.setting.contextTokens !== null && facts.context === undefined) {
+    if (!due && needsContext && facts.context === undefined) {
       facts.context = await reads.contextUsage(128)
       fetched = true
     }

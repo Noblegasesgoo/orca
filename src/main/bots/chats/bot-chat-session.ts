@@ -338,10 +338,11 @@ export async function startBotSession(
 }
 
 export function runtimeBotChats(runtime: OrcaRuntimeService, automatic?: AutomaticHomeRotation) {
+  const mode = automatic ? 'automatic' : 'manual'
   return botChatSessions({
     ...botHomeChatDependencies(runtime, startBotSession, automatic),
     handOverRuns: (bot, of, replaced, next) =>
-      handOverReplacedBotChatRuns(runtime, bot, replaced, next, of),
-    dropUnreadMail: (bot, replaced) => dropReplacedChatMail(runtime, bot.id, replaced)
+      handOverReplacedBotChatRuns(runtime, bot, replaced, next, of, mode),
+    dropUnreadMail: (bot, replaced) => dropReplacedChatMail(runtime, bot.id, replaced, mode)
   })
 }

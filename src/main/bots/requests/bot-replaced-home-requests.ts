@@ -37,22 +37,44 @@ type MovedBotRequests = {
 
 const LISTED = 10
 
-// Read requests in a Run mailbox come too when no other live chat coordinates that Run: a finished Run
-// is unbound here, and nothing would answer them. Unread Run mail follows its Run.
-const OPEN_REQUESTS_SQL = `SELECT m.id, m.read,
-    EXISTS (SELECT 1 FROM structured_mail_sends s WHERE s.message_id = m.id) AS held
+// Unread mail follows its Run on transfer, but defers automatic rotation (?4).
+const OPEN_HOME_REQUESTS = `
   FROM open_bot_requests o
   CROSS JOIN bot_requests r ON r.message_id = o.message_id
   CROSS JOIN messages m ON m.id = o.message_id
   WHERE r.to_bot_id = ?1 AND (
     m.to_handle IN (SELECT value FROM json_each(?2))
-    OR (m.read = 1 AND EXISTS (
+    OR ((m.read = 1 OR ?4 = 1) AND EXISTS (
       SELECT 1 FROM run_coordinator_handles h JOIN runs ON runs.id = h.run_id
       WHERE m.to_handle = 'run:' || h.run_id
         AND h.terminal_handle IN (SELECT value FROM json_each(?2))
         AND (runs.coordinator_orca_session_id IS NULL
-          OR runs.coordinator_orca_session_id IN (SELECT value FROM json_each(?3))))))
+          OR runs.coordinator_orca_session_id IN (SELECT value FROM json_each(?3))))))`
+
+const OPEN_REQUESTS_SQL = `SELECT m.id, m.read,
+    EXISTS (SELECT 1 FROM structured_mail_sends s WHERE s.message_id = m.id) AS held
+  ${OPEN_HOME_REQUESTS}
   ORDER BY m.sequence`
+
+/** Reuse the same mailbox ownership for manual transfer and automatic admission. */
+export class HomeRequestMailbox {
+  private readonly handles: string
+  private readonly sessions: string
+
+  constructor(
+    private readonly botId: string,
+    lineage: readonly string[]
+  ) {
+    this.handles = JSON.stringify(lineage.filter(isOrcaSessionId).map(formatOrcaSessionAddress))
+    this.sessions = JSON.stringify(lineage)
+  }
+
+  open(db: OrchestrationDb, purpose: 'transfer' | 'rotation') {
+    const rotating = purpose === 'rotation'
+    const query = rotating ? `SELECT 1 ${OPEN_HOME_REQUESTS} LIMIT 1` : OPEN_REQUESTS_SQL
+    return db.db.prepare(query).all(this.botId, this.handles, this.sessions, rotating ? 1 : 0)
+  }
+}
 
 const CARRIED_REQUESTS_SQL = `SELECT m.id, m.type, m.read, m.subject, r.purpose,
     CASE WHEN json_valid(r.record) THEN json_extract(r.record, '$.fromBotName') END AS sender
@@ -120,9 +142,7 @@ function moveOpenRequests(
   const mailbox = formatOrcaSessionAddress(to)
   const mailboxes = from.map((id) => formatOrcaSessionAddress(id))
   return inOneWrite(db, () => {
-    const rows = db.db
-      .prepare(OPEN_REQUESTS_SQL)
-      .all(botId, JSON.stringify(mailboxes), JSON.stringify(from))
+    const rows = new HomeRequestMailbox(botId, from).open(db, 'transfer')
     if (rows.length === 0) {
       return null
     }

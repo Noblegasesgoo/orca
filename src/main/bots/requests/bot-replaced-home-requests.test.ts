@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import {
   formatOrcaSessionAddress,
+  isOrcaSessionId,
   type OrcaSessionId
 } from '../../../shared/agent-session/identity/orca-session-address'
 import { testOrcaSessionId } from '../../../shared/agent-session/identity/orca-session-address-test-fixture'
@@ -11,8 +12,8 @@ import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { OrchestrationDb } from '../../runtime/orchestration/db/orchestration-db'
 import { StructuredSessionMail } from '../../runtime/orchestration/mailbox/routing/structured-session-mail'
 import { OrchestrationStructuredMailboxPointerDelivery } from '../../runtime/orchestration/mailbox/structured-pointer/structured-mailbox-pointer-delivery'
-import { dropUnreadBotRequests } from '../../runtime/rpc/methods/orchestration/messaging/bot-request-outcome'
-import { handOverReplacedBotChatRuns } from '../chats/bot-chat-replacement'
+import { HomeRequestMailbox } from './bot-replaced-home-requests'
+import { dropReplacedChatMail, handOverReplacedBotChatRuns } from '../chats/bot-chat-replacement'
 
 const OLD_HOME = testOrcaSessionId('7b0c4c55-1f7e-4c55-9d43-1b1a8c3c1301')
 const NEW_HOME = testOrcaSessionId('7b0c4c55-1f7e-4c55-9d43-1b1a8c3c1302')
@@ -111,7 +112,11 @@ afterEach(async () => {
 const settled = (sessionId: OrcaSessionId) =>
   delivery.deliverRestoredForHandle(formatOrcaSessionAddress(sessionId))
 
-function request(id: string, to: OrcaSessionId, purpose: 'handoff' | 'question'): string {
+function request(
+  id: string,
+  to: OrcaSessionId | `run:${string}`,
+  purpose: 'handoff' | 'question'
+): string {
   db.botRequests.admitBotRequest({
     rootKey: id,
     fromBotId: 'asker',
@@ -132,7 +137,7 @@ function request(id: string, to: OrcaSessionId, purpose: 'handoff' | 'question')
     message: {
       id,
       from: asker,
-      to: formatOrcaSessionAddress(to),
+      to: isOrcaSessionId(to) ? formatOrcaSessionAddress(to) : to,
       subject: `Subject of ${id}`,
       type: purpose
     }
@@ -144,13 +149,45 @@ async function replaceHome(next: OrcaSessionId): Promise<void> {
   const replaced = home
   home = next
   await handOverReplacedBotChatRuns(runtime, bot, replaced, next)
-  await dropUnreadBotRequests(runtime, bot.id, 'new-chat', replaced)
+  await dropReplacedChatMail(runtime, bot.id, replaced)
 }
 
 const mailTo = (sessionId: OrcaSessionId) =>
   db.inbox.getAllMessagesForHandle(formatOrcaSessionAddress(sessionId))
 
 const askerTold = () => db.inbox.getAllMessagesForHandle(asker).map(({ body }) => body)
+
+it('defers rotation across /clear until the Home and its Run have answered open requests', async () => {
+  const pending = (lineage = [OLD_HOME, NEW_HOME]) =>
+    new HomeRequestMailbox(bot.id, lineage).open(db, 'rotation').length > 0
+  const direct = request('direct', OLD_HOME, 'handoff')
+  expect(pending()).toBe(true)
+  db.inbox.markAsReadAndDelivered([direct], { kind: 'session', sessionId: OLD_HOME })
+  expect(pending()).toBe(true)
+  expect(pending([NEW_HOME])).toBe(false)
+  await dropReplacedChatMail(runtime, bot.id, OLD_HOME, 'automatic')
+  expect(db.botRequestOutcomes.getBotRequestOutcome(direct)).toBeNull()
+  db.botRequestOutcomes.recordBotAnswer(direct)
+  expect(pending()).toBe(false)
+  const question = request('awaiting', OLD_HOME, 'question')
+  db.inbox.markAsReadAndDelivered([question], { kind: 'session', sessionId: OLD_HOME })
+  expect(pending()).toBe(true)
+  db.botRequestOutcomes.recordBotAnswer(question)
+  expect(pending()).toBe(false)
+  const run = db.runs.createRun({
+    objective: 'home run',
+    coordinatorHandle: null,
+    coordinatorPaneKey: null,
+    coordinatorOrcaSessionId: NEW_HOME
+  })
+  const routed = request('routed', `run:${run.id}`, 'handoff')
+  expect(pending()).toBe(true)
+  db.inbox.markAsReadAndDelivered([routed], { kind: 'session', sessionId: NEW_HOME })
+  expect(pending()).toBe(true)
+  expect(pending([OLD_HOME])).toBe(false)
+  db.botRequestOutcomes.recordBotAnswer(routed)
+  expect(pending()).toBe(false)
+})
 
 it('moves a replaced Home Chat its open requests once, telling no sender', async () => {
   const read = request('msg_read', OLD_HOME, 'handoff')

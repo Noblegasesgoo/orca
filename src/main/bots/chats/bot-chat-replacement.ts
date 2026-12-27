@@ -32,12 +32,15 @@ export const closeReplacedBotChat = (runtime: OrcaRuntimeService, sessionId: str
     skipBotHandover: true
   })
 
+type ReplacementMode = 'manual' | 'automatic'
+
 export async function handOverReplacedBotChatRuns(
   runtime: OrcaRuntimeService,
   bot: Bot,
   replacedSessionId: string | null,
   nextSessionId: string,
-  homeOf?: BotHomeOf
+  homeOf?: BotHomeOf,
+  mode: ReplacementMode = 'manual'
 ): Promise<void> {
   if (!replacedSessionId || replacedSessionId === nextSessionId) {
     return
@@ -133,8 +136,10 @@ export async function handOverReplacedBotChatRuns(
   if (carried) {
     deliverCarriedRequests(runtime, carried, notified)
   }
-  // After a handover no Run is bound here; if handover returned early, retire as before.
-  retireChatRuns(runtime, replacedSessionId)
+  // An automatic rotation preserves the old chat and any runs that could not transfer.
+  if (mode === 'manual') {
+    retireChatRuns(runtime, replacedSessionId)
+  }
   if (homeOf) {
     try {
       const runs = googleSetupRuns()
@@ -156,9 +161,10 @@ export async function handOverReplacedBotChatRuns(
 export async function dropReplacedChatMail(
   runtime: OrcaRuntimeService,
   botId: string,
-  replaced: string | null
+  replaced: string | null,
+  mode: ReplacementMode = 'manual'
 ): Promise<void> {
-  if (replaced) {
+  if (replaced && mode === 'manual') {
     // Loaded here: the request outcomes reach bot groups, which open Chats through this module.
     const { dropUnreadBotRequests } =
       await import('../../runtime/rpc/methods/orchestration/messaging/bot-request-outcome')

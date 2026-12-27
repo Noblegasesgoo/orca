@@ -1,3 +1,4 @@
+import { HomeRequestMailbox } from './requests/bot-replaced-home-requests'
 import { sameJournalCursor } from '../native-chat/agent-session-journal/replay/journal-cursor'
 import type { AgentJournalCursor } from '#shared/agent-session/journal/agent-session-journal-identity'
 import { saveHomeSummary, type HomeSummarySource } from './bot-home-summary'
@@ -106,6 +107,7 @@ export async function tickBotHomeRotation(runtime: OrcaRuntimeService): Promise<
           )
         }
         let rotationCursor: AgentJournalCursor | null = null
+        let pendingRequests = () => false
         let requested: HomeSummarySource | null = null
         let cachedReads = rotationReads.get(candidate)
         if (!cachedReads) {
@@ -114,7 +116,7 @@ export async function tickBotHomeRotation(runtime: OrcaRuntimeService): Promise<
         }
         const cached = cachedReads
         const chats = runtimeBotChats(runtime, {
-          admit: allowed,
+          admit: () => allowed() && !pendingRequests(),
           rotationCursor: () => rotationCursor
         })
         await chats.resetWhen(candidate.id, expected, async () => {
@@ -156,6 +158,14 @@ export async function tickBotHomeRotation(runtime: OrcaRuntimeService): Promise<
             !allowed() ||
             !(await power.checkFullWake())
           ) {
+            return false
+          }
+          const mailbox = new HomeRequestMailbox(candidate.id, resolved.lineage)
+          pendingRequests = () => {
+            const db = runtime.getExistingOrchestrationDb()
+            return db !== null && mailbox.open(db, 'rotation').length > 0
+          }
+          if (pendingRequests()) {
             return false
           }
           if (policy.setting.summarizeContext) {
