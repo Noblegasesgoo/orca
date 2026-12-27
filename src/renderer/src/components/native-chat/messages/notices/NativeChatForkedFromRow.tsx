@@ -1,5 +1,9 @@
-import { GitFork, History } from 'lucide-react'
-import { PREVIOUS_HOME_LABEL } from '../../../../../../shared/agent-session/journal/previous-home-note'
+import { ChevronRight, GitFork, History, ReceiptText } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  homeRotationReceiptLabels,
+  PREVIOUS_HOME_LABEL
+} from '../../../../../../shared/agent-session/journal/previous-home-note'
 import { useContext } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
 import { NativeChatForkedFromContext } from '../actions/native-chat-fork-context'
@@ -23,6 +27,44 @@ export function NativeChatForkedFromRow({
   const label = previous
     ? t('bots.homeRotation.previous', PREVIOUS_HOME_LABEL)
     : t('components.native-chat.notices.forkedFrom', NATIVE_CHAT_NOTICE_COPY.forkedFrom)
+  if (previous && look.receipt) {
+    const [title, ...details] = homeRotationReceiptLabels(look.receipt, t)
+    return (
+      <div className="flex items-center gap-3 py-2 text-xs text-chat-foreground-faint">
+        <span aria-hidden className="h-px flex-1 bg-border" />
+        <div className="min-w-0 rounded-xl border border-border px-3 py-2 tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-medium text-chat-foreground-strong">
+              <ReceiptText aria-hidden className="size-3.5 shrink-0" />
+              {title}
+            </span>
+            {openForkSource ? (
+              <Button
+                type="button"
+                variant="ghost-inset"
+                size="xs"
+                className="h-auto min-h-6 max-w-full whitespace-normal"
+                onClick={() => openForkSource(look.sourceSessionId)}
+              >
+                {label}
+                <ChevronRight aria-hidden className="size-3 rtl:rotate-180" />
+              </Button>
+            ) : (
+              <span>{label}</span>
+            )}
+          </div>
+          {details.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-dashed border-border pt-1.5">
+              {details.map((detail) => (
+                <span key={detail}>{detail}</span>
+              ))}
+            </div>
+          )}
+        </div>
+        <span aria-hidden className="h-px flex-1 bg-border" />
+      </div>
+    )
+  }
   const name = previous ? null : look.sourceForked ? (
     <ForkMarkedName name={look.sourceName} />
   ) : (

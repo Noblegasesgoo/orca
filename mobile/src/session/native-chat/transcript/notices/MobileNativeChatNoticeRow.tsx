@@ -1,3 +1,4 @@
+import { homeRotationReceiptLabels } from '../../../../../../src/shared/agent-session/journal/previous-home-note'
 import { MobileNativeChatGoalCheckNotice } from './MobileNativeChatGoalCheckNotice'
 import * as Fallback from '../../../../../../src/shared/native-chat/transcript/notices/claude-model-fallback'
 import * as CodexReroute from '../../../../../../src/shared/native-chat/transcript/notices/codex-model-reroute'
@@ -209,6 +210,10 @@ export function MobileNativeChatNoticeRow({
     case 'previous-home':
     case 'forked-from': {
       const { sourceSessionId } = look
+      const receipt =
+        look.kind === 'previous-home' && look.receipt
+          ? homeRotationReceiptLabels(look.receipt, t)
+          : null
       const sourceName =
         look.kind === 'previous-home'
           ? t('bots.homeRotation.previous', 'Previous Home Chat')
@@ -216,7 +221,14 @@ export function MobileNativeChatNoticeRow({
       return (
         // No label on the row: it would replace the text and hide the source link from screen readers.
         <View style={mobileNativeChatDividerStyles.divider}>
-          <Text style={[mobileNativeChatDividerStyles.dividerLabel, dividerType(fontScale)]}>
+          <Text
+            style={[
+              mobileNativeChatDividerStyles.sub,
+              mobileNativeChatDividerStyles.shrink,
+              dividerType(fontScale)
+            ]}
+          >
+            {receipt && `${receipt.join(' · ')}\n`}
             {look.kind === 'forked-from' && `${copy.forkedFrom} `}
             {openForkSource ? (
               <Text

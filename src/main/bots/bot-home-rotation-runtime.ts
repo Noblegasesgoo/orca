@@ -28,25 +28,31 @@ import { isHostShuttingDown } from '../startup/quit/host-shutdown-state'
 const ticking = new WeakSet<OrcaRuntimeService>()
 const rotationReads = new WeakMap<Bot, HomeRotationReads>()
 
-async function checkpoint(
+async function rotationOpenItems(
   runtime: OrcaRuntimeService,
   bot: Bot,
-  sessionIds: readonly string[]
-): Promise<void> {
-  const items = await runtime.botItems.existingStore()
-  const listed = items ? await items.openInChats(bot.id, sessionIds, 20) : { items: [], total: 0 }
+  sessionIds: readonly string[],
+  save: boolean
+): Promise<number> {
+  const items = await runtime.botItems.existingStore(save)
+  const listed = items
+    ? await items.openInChats(bot.id, sessionIds, save ? 20 : 0)
+    : { items: [], total: 0 }
+  if (!save) {
+    return listed.total
+  }
   const text = [
     '# Home rotation checkpoint',
     '',
     `Captured ${new Date().toISOString()} before rotating Home.`,
     'Items and the old conversation remain authoritative; this is a bounded index, not a transcript summary.',
-    ...(listed?.items ?? []).map(
+    ...listed.items.map(
       (item) =>
         `- #${item.number} (${item.status}): ${redactSecretLike(item.title)
           .replace(/[\r\n]/g, ' ')
           .slice(0, 200)}`
     ),
-    ...(listed && listed.total > listed.items.length
+    ...(listed.total > listed.items.length
       ? [`${listed.total - listed.items.length} more open items are available in Orca.`]
       : []),
     ''
@@ -57,6 +63,7 @@ async function checkpoint(
     join(folder, 'memory', 'home-rotation.md'),
     Buffer.from(text)
   )
+  return listed.total
 }
 
 /** One pass on the existing automation tick; durable Home creation times consume daily slots. */
@@ -99,7 +106,6 @@ export async function tickBotHomeRotation(runtime: OrcaRuntimeService): Promise<
             power.settled()
           )
         }
-        let liveSessionId = expected
         let rotationCursor: AgentJournalCursor | null = null
         let pendingRequests = () => false
         let requested: HomeSummarySource | null = null
@@ -111,7 +117,6 @@ export async function tickBotHomeRotation(runtime: OrcaRuntimeService): Promise<
         const cached = cachedReads
         const chats = runtimeBotChats(runtime, {
           admit: () => allowed() && !pendingRequests(),
-          liveSessionId: () => liveSessionId,
           rotationCursor: () => rotationCursor
         })
         await chats.resetWhen(candidate.id, expected, async () => {
@@ -127,7 +132,7 @@ export async function tickBotHomeRotation(runtime: OrcaRuntimeService): Promise<
           ) {
             return false
           }
-          liveSessionId = resolved.sessionId
+          const liveSessionId = resolved.sessionId
           if (host.reads.subscriberCount(liveSessionId) > 0) {
             return false
           }
@@ -195,10 +200,15 @@ export async function tickBotHomeRotation(runtime: OrcaRuntimeService): Promise<
               return false
             }
           }
-          if (policy.setting.saveOpenItems) {
-            await checkpoint(runtime, candidate, resolved.lineage)
-          }
-          return allowed()
+          rotationCursor ??= await reads.cursor()
+          const contextPercent = await cached
+            .contextPercent(liveSessionId, rotationCursor, reads)
+            .catch(() => undefined)
+          const save = policy.setting.saveOpenItems
+          const items = rotationOpenItems(runtime, candidate, resolved.lineage, save)
+          // A requested checkpoint is mandatory. Receipt-only counts are best effort.
+          const openItems = await (save ? items : items.catch(() => undefined))
+          return allowed() && { sourceSessionId: liveSessionId, contextPercent, openItems }
         })
         if (requested) {
           prepareHomeSummary(runtime, candidate, requested, allowed)

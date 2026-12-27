@@ -1977,6 +1977,8 @@
       "unavailableBot": "Unavailable bot"
     },
     "homeRotation": {
+      "openItems_one": "{{count}} open task",
+      "openItems_other": "{{count}} open tasks",
       "previous": "Previous Home Chat"
     },
     "hover": {

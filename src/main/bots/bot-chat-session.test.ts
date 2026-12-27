@@ -64,7 +64,7 @@ describe('a Home Chat for each person', () => {
 
   /** `aliceHomeName`: what an older build saved on Alice's Home; null for none, as this one saves.
    *  `loaded`: whether the runtime's bots are readable yet when the record store first reads. */
-  async function setup(aliceHomeName: string | null = null, loaded = true, preserveTabs = false) {
+  async function setup(aliceHomeName: string | null = null, loaded = true) {
     let bot: Bot = makeTestBot({
       id: 'bot-1',
       agent: 'codex',
@@ -162,7 +162,6 @@ describe('a Home Chat for each person', () => {
       flushPendingOrThrowAsync: async () => {}
     }
     const chats = botChatSessions({
-      ...(preserveTabs ? { replacementVisibility: 'preserve' as const } : {}),
       bots: {
         list: () => [bot],
         setHome: async (id, of, home, agent) => {
@@ -253,10 +252,14 @@ describe('a Home Chat for each person', () => {
   }
 
   it('keeps the prior tab identity when automatic Home rotation preserves offline drafts', async () => {
-    const { chats, host, bot } = await setup(null, true, true)
+    const { chats, host, bot } = await setup()
     const previous = bot().chatSessionId!
     await host.setSessionTabVisibility(previous, true)
-    const next = await chats.resetWhen(bot().id, previous, async () => true)
+    const next = await chats.resetWhen(bot().id, previous, async () => ({
+      sourceSessionId: previous,
+      contextPercent: 81,
+      openItems: 23
+    }))
     expect(next).not.toBe(previous)
     expect(bot().chatSessionId).toBe(next)
     expect(host.isSessionTabVisible(previous)).toBe(true)
@@ -272,7 +275,11 @@ describe('a Home Chat for each person', () => {
     }
     expect(
       nativeChatNoticeLook(structuredAgentSessionStatusBlock(body, undefined, itemId), itemId)
-    ).toEqual({ kind: 'previous-home', sourceSessionId: previous })
+    ).toEqual({
+      kind: 'previous-home',
+      sourceSessionId: previous,
+      receipt: { sequence: 1, contextPercent: 81, openItems: 23 }
+    })
     expect(await reads.endedTurnCount()).toBe(0)
   })
 
@@ -295,7 +302,12 @@ describe('a Home Chat for each person', () => {
     const next = await manual
     expect(next).not.toBe(expected)
     expect(bot().chatSessionId).toBe(next)
-    expect(await chats.resetWhen(bot().id, expected, async () => true)).toBeNull()
+    expect(
+      await chats.resetWhen(bot().id, expected, async () => ({
+        sourceSessionId: expected
+      }))
+    ).toBeNull()
+    expect(bot().homeRotationCount).toBeUndefined()
     expect(bot().chatSessionId).toBe(next)
   })
 

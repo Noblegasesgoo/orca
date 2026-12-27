@@ -19,7 +19,6 @@ export function runtimeBotChats(
   runtime: OrcaRuntimeService,
   automatic?: {
     admit: () => boolean
-    liveSessionId: () => string
     rotationCursor: () => AgentJournalCursor | null
   }
 ) {
@@ -37,9 +36,6 @@ export function runtimeBotChats(
           }
         }
       : runtime.bots,
-    ...(automatic
-      ? { replacementVisibility: 'preserve' as const, replacementSource: automatic.liveSessionId }
-      : {}),
     moveRunChat: (run, from, to) => runtime.moveAutomationRunChat(run, from, to),
     host: async () => (awaitedHost = await requireStructuredHost(runtime)),
     createChat: async (bot, sessionId, of) => {
@@ -68,11 +64,10 @@ export function runtimeBotChats(
     holdTabPlace: (sessionId) => runtime.holdChatTabPlace(sessionId),
     syncVisibleTab: (host, bot, sessionId) =>
       syncBotSessionTabSnapshot(runtime, host, bot, sessionId),
-    closeChat: async (sessionId) => {
+    closeChat: async (live) => {
       if (!automatic || !awaitedHost) {
-        return closeReplacedBotChat(runtime, sessionId)
+        return closeReplacedBotChat(runtime, live)
       }
-      const live = automatic.liveSessionId()
       let reason = 'unknown'
       try {
         await awaitedHost.close(live, 'evict', {
@@ -98,7 +93,7 @@ export function runtimeBotChats(
       handOverReplacedBotChatRuns(
         runtime,
         bot,
-        automatic?.liveSessionId() ?? replaced,
+        replaced,
         next,
         of,
         automatic ? 'automatic' : 'manual'
